@@ -150,6 +150,59 @@ class LedgerTests(TestCase):
 
 
 @patch.dict("os.environ", LEDGER_KEYS=KEYS)
+class LedgerEdgeCaseTests(TestCase):
+    def test_corrected_row_can_be_retried_with_the_whole_batch(self):
+        fee = DEPOSIT.copy()
+        fee.update(external_id="F1", type="fee", amount="-0.10")
+        self.assertEqual(statuses([DEPOSIT, fee]), ["accepted", "rejected"])
+
+        fee["amount"] = "0.10"
+        self.assertEqual(statuses([DEPOSIT, fee]), ["duplicate", "accepted"])
+        self.assertEqual(api().get(BALANCE).json()["balance"], "10.00")
+
+    def test_retry_after_reversal_does_not_restore_the_deposit(self):
+        post([DEPOSIT])
+        original = Entry.objects.get()
+        response = api().post(f"/transactions/{original.pk}/reverse")
+        self.assertEqual(response.status_code, 201)
+
+        self.assertEqual(statuses([DEPOSIT]), ["duplicate"])
+        self.assertEqual(api().get(BALANCE).json()["balance"], "0.00")
+        self.assertEqual(Entry.objects.count(), 2)
+
+    def test_support_cannot_reverse_a_deposit_even_with_its_id(self):
+        post([DEPOSIT])
+        original = Entry.objects.get()
+        response = api("s").post(f"/transactions/{original.pk}/reverse")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(api().get(BALANCE).json()["balance"], "10.10")
+        self.assertEqual(Entry.objects.count(), 1)
+
+    def test_oversized_batch_is_rejected_before_any_write(self):
+        response = post([DEPOSIT] * 1001)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Entry.objects.exists())
+
+    def test_import_cannot_create_a_reversal_directly(self):
+        row = DEPOSIT.copy()
+        row["type"] = "reversal"
+        self.assertEqual(statuses([row]), ["rejected"])
+        self.assertFalse(Entry.objects.exists())
+
+    def test_leap_day_counts_in_february_but_march_first_does_not(self):
+        leap_day = DEPOSIT.copy()
+        leap_day["date"] = "2024-02-29"
+        next_day = DEPOSIT.copy()
+        next_day.update(external_id="T2", date="2024-03-01", amount="0.01")
+        self.assertEqual(statuses([next_day, leap_day]), ["accepted", "accepted"])
+
+        february = api().get("/clients/C1/summary?month=2024-02")
+        self.assertEqual(february.json()["net_cents"], 1010)
+        self.assertEqual(api().get(BALANCE).json()["balance"], "10.11")
+
+
+@patch.dict("os.environ", LEDGER_KEYS=KEYS)
 class ConcurrentImportTests(TransactionTestCase):
     def test_simultaneous_retries_create_one_entry(self):
         start = Barrier(2)

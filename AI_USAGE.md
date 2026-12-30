@@ -6,3 +6,4 @@ The user requested Django TestCase and TransactionTestCase instead of pytest. Co
 The user requested separate utilities, constants and enums for readability. Codex extracted those modules and split writes from reporting, then reran Django tests.
 The follow-up prompt “lets add pytest also” led Codex to enable pytest-django alongside the Django runner and verify both against the same tests.
 For the request to simplify code without changing behavior, Codex made retry comparisons explicit and kept the existing model fields and response keys to avoid a migration and API changes.
+Asked for more edge cases, Codex wrote and ran tests covering corrected batches, retries after reversal, support permissions, batch size, direct reversal imports and leap-day reporting.
