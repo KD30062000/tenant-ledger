@@ -27,3 +27,6 @@ curl -H "$key" "$base/clients/C1/balance"
 The balance returns to 20.00. Repeating the reversal returns the existing reversal. Correct a mistake by reversing it and importing a fresh external ID.
 
 Send 1–1000 rows per batch. IDs allow 1–64 ASCII letters, digits, underscores or hyphens. Use positive decimal strings with up to ten whole digits and two fractional digits. Supported types are deposit, withdrawal, fee, transfer_in and transfer_out. Monthly reports show positive outflow and fee magnitudes, signed reversals and signed net change.
+
+## Optional synthetic data
+Run `python manage.py seed_demo` on a local development database. It inserts ten Faker deposits per demo firm. Running it again skips existing IDs. With the demo key, try `curl -H "$key" "$base/clients/DEMO1/history"` to see only Northbridge's deposits.
