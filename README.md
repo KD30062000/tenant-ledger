@@ -2,4 +2,4 @@
 2. `python -m pip install -r requirements.txt && python manage.py migrate`
 3. `python manage.py test`
 4. Local demo only — `export LEDGER_KEYS='{"demo":["northbridge","alex","advisor"],"lookup":["northbridge","sam","support"]}'`
-5. `python manage.py runserver 127.0.0.1:8000 --noreload` then try [API examples](API.md).
+5. `python manage.py runserver 127.0.0.1:8000 --noreload` then try [API examples](API.md). See the [developer guide](DEVELOPMENT.md).
