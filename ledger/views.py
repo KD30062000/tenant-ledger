@@ -6,9 +6,10 @@ from decimal import Decimal
 from functools import wraps
 
 from django.db import transaction
+from django.db.models import Sum
 from django.http import JsonResponse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from .models import Entry
 
@@ -100,3 +101,51 @@ def bulk(request):
             except ValueError as exc:
                 results.append({"row": number, "status": "rejected", "reason": str(exc)})
     return JsonResponse({"results": results})
+
+
+@require_GET
+@authenticated
+def balance(request, ref):
+    try:
+        day = parse_date(request.GET.get("as_of", timezone.localdate().isoformat()))
+    except ValueError as exc:
+        return error(str(exc))
+    entries = request.entries.filter(client_ref=ref)
+    if not entries.exists():
+        return error("Unknown client", 404)
+    total = entries.filter(effective__lte=day).aggregate(total=Sum("cents", default=0))["total"]
+    return JsonResponse({"client_ref": ref, "as_of": day, "currency": "USD",
+                         "balance": format(Decimal(total) / 100, ".2f")})
+
+
+@require_GET
+@authenticated
+def history(request, ref):
+    try:
+        after = int(request.GET.get("after", "0"))
+    except ValueError:
+        return error("Invalid cursor")
+    entries = request.entries.filter(client_ref=ref, id__gt=after).order_by("id")
+    rows = list(entries.values("id", "external_id", "kind", "cents", "effective",
+                               "recorded", "actor", "reversal_of_id")[:101])
+    return JsonResponse({"currency": "USD", "entries": rows[:100],
+                         "next_after": rows[99]["id"] if len(rows) > 100 else None})
+
+
+@require_POST
+@authenticated
+@transaction.atomic
+def reverse(request, pk):
+    original = request.entries.filter(pk=pk).first()
+    if original is None:
+        return error("Unknown transaction", 404)
+    if original.reversal_of_id:
+        return error("Cannot reverse a reversal", 409)
+    # Colon is reserved for internal IDs and cannot appear in imports.
+    entry, created = Entry.objects.get_or_create(
+        reversal_of=original,
+        defaults=dict(firm=request.firm, actor=request.actor, kind="reversal",
+                      external_id=f"reverse:{pk}", client_ref=original.client_ref,
+                      cents=-original.cents, effective=timezone.localdate()),
+    )
+    return JsonResponse({"id": entry.id, "created": created}, status=201 if created else 200)
