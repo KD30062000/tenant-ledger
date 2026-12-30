@@ -103,3 +103,16 @@ def test_concurrent_retry():
         futures = [pool.submit(worker) for _ in range(2)]
         assert sorted(f.result() for f in futures) == ["accepted", "duplicate"]
     assert Entry.objects.count() == 1
+
+
+def test_monthly_report():
+    rows = [ROW | dict(external_id=str(i), type=kind, amount="1.00")
+            for i, kind in enumerate(["transfer_in", "withdrawal", "fee", "transfer_out"])]
+    post([ROW, *rows, ROW | dict(external_id="next", date="2024-02-01")])
+    post([ROW], "b")
+    url = "/clients/C1/summary?month=2024-01"
+    assert api().get(url).json() == {
+        "currency": "USD", "inflows_cents": 1110, "outflows_cents": 200,
+        "fees_cents": 100, "reversals_cents": 0, "net_cents": 810,
+    }
+    assert api("s").get(url).status_code == 403

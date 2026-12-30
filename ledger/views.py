@@ -152,3 +152,23 @@ def reverse(request, pk):
                       cents=-original.cents, effective=timezone.localdate()),
     )
     return JsonResponse({"id": entry.id, "created": created}, status=201 if created else 200)
+
+
+@require_GET
+@authenticated
+def summary(request, ref):
+    try:
+        start = parse_date(request.GET.get("month", "") + "-01")
+    except ValueError:
+        return error("Expected current or past month YYYY-MM")
+    end = date(start.year + start.month // 12, start.month % 12 + 1, 1)
+    entries = request.entries.filter(client_ref=ref, effective__gte=start, effective__lt=end)
+    totals = dict(entries.values_list("kind").annotate(total=Sum("cents")))
+    return JsonResponse({
+        "currency": "USD",
+        "inflows_cents": totals.get("deposit", 0) + totals.get("transfer_in", 0),
+        "outflows_cents": -totals.get("withdrawal", 0) - totals.get("transfer_out", 0),
+        "fees_cents": -totals.get("fee", 0),
+        "reversals_cents": totals.get("reversal", 0),
+        "net_cents": sum(totals.values()),
+    })

@@ -7,4 +7,5 @@ urlpatterns = [
     path("transactions/<int:pk>/reverse", views.reverse),
     path("clients/<str:ref>/balance", views.balance),
     path("clients/<str:ref>/history", views.history),
+    path("clients/<str:ref>/summary", views.summary),
 ]
