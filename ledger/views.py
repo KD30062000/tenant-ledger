@@ -21,7 +21,10 @@ def error(message, status=400):
     return JsonResponse({"error": message}, status=status)
 
 
-def authenticated(view):
+def authenticated(view=None, *, allow_support=False):
+    if view is None:
+        return lambda fn: authenticated(fn, allow_support=allow_support)
+
     @wraps(view)
     def wrapper(request, *args, **kwargs):
         # Server-configured API keys map to [firm, actor, role].
@@ -31,7 +34,7 @@ def authenticated(view):
             return error("Invalid API key", 401)
         request.firm, request.actor, request.role = keys[key]
         if request.role != "advisor" and not (
-            request.role == "support" and view.__name__ == "balance"
+            request.role == "support" and allow_support
         ):
             return error("Forbidden", 403)
         request.entries = Entry.objects.filter(firm=request.firm)
@@ -104,7 +107,7 @@ def bulk(request):
 
 
 @require_GET
-@authenticated
+@authenticated(allow_support=True)
 def balance(request, ref):
     try:
         day = parse_date(request.GET.get("as_of", timezone.localdate().isoformat()))
