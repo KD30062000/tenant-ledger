@@ -1,9 +1,14 @@
-Codex (ChatGPT) interpreted the supplied screenshots, proposed scope, wrote the Django implementation and tests, ran checks and drafted documentation.
-Key prompts included “help me understand about the assignement?” and “lets build this using django”.
-The screenshots corrected the initial rental-ledger interpretation. The user chose Django over the suggested FastAPI stack.
-Codex replaced a function-name permission check with explicit support access and used a single USD ledger instead of assuming currency conversion.
-The user requested Django TestCase and TransactionTestCase instead of pytest. Codex migrated the tests and added factory_boy with Faker.
-The user requested separate utilities, constants and enums for readability. Codex extracted those modules and split writes from reporting, then reran Django tests.
-The follow-up prompt “lets add pytest also” led Codex to enable pytest-django alongside the Django runner and verify both against the same tests.
-For the request to simplify code without changing behavior, Codex made retry comparisons explicit and kept the existing model fields and response keys to avoid a migration and API changes.
-Asked for more edge cases, Codex wrote and ran tests covering corrected batches, retries after reversal, support permissions, batch size, direct reversal imports and leap-day reporting.
+# AI usage
+
+I used Codex (ChatGPT) to interpret the brief, generate Django code and tests, run checks, and draft documentation.
+
+## My prompts and decisions
+
+- “help me understand about the assignement?” The screenshots clarified that tenants are advisory firms. The initial AI interpretation assumed rental accounts.
+- “lets build this using django” I chose Django over the suggested FastAPI stack.
+- I requested Django test cases with factory_boy and Faker, then asked to “add pytest also”. Both runners now use the same tests.
+- I asked for separate utilities, constants and enums, and preferred explicit field comparisons over dynamic attribute lookups. The refactor kept the existing database fields and API responses.
+
+## Additional testing
+
+I asked for more edge cases around the ledger. With Codex’s help, six tests were added and verified with both Django and pytest. They cover corrected batch retries, retries after reversal, support permissions, oversized batches, direct reversal imports and leap-day reporting.
