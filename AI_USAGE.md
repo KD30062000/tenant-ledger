@@ -19,7 +19,7 @@ Request flow: API key check → row validation → duplicate check and database 
 
 ## Additional testing
 
-I asked for more edge cases around the ledger. With Codex’s help, six tests were added and verified with both Django and pytest. They cover corrected batch retries, retries after reversal, support permissions, oversized batches, direct reversal imports and leap-day reporting.
+At my request, Codex added six automated tests covering corrected batch retries, retries after reversal, support permissions, oversized batches, direct reversal imports and leap-day reporting. All six passed with both Django and pytest.
 
 ## Manual testing
 
