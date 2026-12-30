@@ -1,0 +1,9 @@
+- Prioritized isolation, retry safety and exact USD cents because duplicate or leaked records damage trust.
+- API keys map to firm, actor and role. Replace demo credentials with managed authentication before deployment.
+- Clients exist from their first entry. Firm-wide external IDs must be stable across retries and sources.
+- Append-only API records actor and UTC time. Direct database writers could still alter history.
+- Balances use inclusive effective dates. Late imports can change past reports. Reversals take effect today UTC.
+- Transfers record reported movements independently. No settlement, overdraft checks or paired transfers.
+- Deferred FX, exports, anomaly alerts and rate limits to focus on tests and correctness.
+- At 100× load SQLite serializes writers and can time out. Move to PostgreSQL and queue bounded batches.
+- Large histories slow sums and extreme totals can overflow SQLite integers. Consider numeric aggregates and snapshots.
