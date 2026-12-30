@@ -13,7 +13,7 @@ def parse_date(value):
     return day
 
 
-def month_bounds(month):
+def get_month_date_range(month):
     """Return the inclusive start and exclusive end of a reporting month."""
     start = parse_date(month + "-01")
     if start.month == 12:

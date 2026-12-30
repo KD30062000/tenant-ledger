@@ -2,7 +2,13 @@ from django.db import models
 
 
 class Entry(models.Model):
-    # A client is identified by (firm, client_ref). No personal details stored.
+    """One movement for a client identified by firm and reference.
+
+    The kind describes the transaction. Signed cents increase or reduce the
+    balance on the effective date. The actor and recorded timestamp track
+    who submitted the entry and when it reached the ledger.
+    """
+
     firm = models.CharField(max_length=64)
     client_ref = models.CharField(max_length=64)
     external_id = models.CharField(max_length=64)

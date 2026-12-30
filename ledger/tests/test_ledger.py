@@ -1,17 +1,22 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-
 from unittest.mock import patch
+
 from django.db import connections
 from django.test import Client, TestCase, TransactionTestCase
 
+from ledger.factories import EntryFactory
 from ledger.models import Entry
 
-from ledger.factories import EntryFactory
-
-ROW = dict(external_id="T1", client_ref="C1", type="deposit", currency="USD",
-           amount="10.10", date="2024-01-01")
+DEPOSIT = {
+    "external_id": "T1",
+    "client_ref": "C1",
+    "type": "deposit",
+    "currency": "USD",
+    "amount": "10.10",
+    "date": "2024-01-01",
+}
 BALANCE = "/clients/C1/balance"
 HISTORY = "/clients/C1/history"
 
@@ -31,12 +36,13 @@ def post(rows, key="a"):
 
 
 def statuses(rows, key="a"):
-    return [r["status"] for r in post(rows, key).json()["results"]]
+    results = post(rows, key).json()["results"]
+    return [result["status"] for result in results]
 
 
 @patch.dict("os.environ", LEDGER_KEYS=KEYS)
 class LedgerTests(TestCase):
-    def test_partial_batch(self):
+    def test_invalid_row_does_not_block_valid_deposit(self):
         invalid_values = [
             {}, None, {"amount": "-1"}, {"amount": "0"}, {"amount": "0.001"},
             {"amount": 1.2}, {"currency": "XYZ"}, {"date": "9999-01-01"},
@@ -44,13 +50,16 @@ class LedgerTests(TestCase):
         ]
         for index, bad in enumerate(invalid_values):
             with self.subTest(bad=bad):
-                row = ROW | {"external_id": f"T{index}"}
-                invalid = row | bad if bad else bad
+                row = DEPOSIT | {"external_id": f"T{index}"}
+                invalid = bad
+                if bad:
+                    invalid = row.copy()
+                    invalid.update(bad)
                 self.assertEqual(statuses([invalid, row]), ["rejected", "accepted"])
                 self.assertEqual(Entry.objects.get(external_id=row["external_id"]).cents, 1010)
         self.assertEqual(Entry.objects.count(), len(invalid_values))
 
-    def test_factory_history_pagination(self):
+    def test_history_pages_only_include_the_current_firm(self):
         first = EntryFactory.create(firm="A")
         EntryFactory.create_batch(100, firm="A", client_ref=first.client_ref)
         EntryFactory.create(firm="B", client_ref=first.client_ref)
@@ -61,33 +70,51 @@ class LedgerTests(TestCase):
         self.assertEqual(len(last["entries"]), 1)
         self.assertIsNone(last["next_after"])
 
-    def test_retry_and_conflict(self):
-        self.assertEqual(statuses([ROW, ROW, ROW | {"amount": "99"}]), [
-            "accepted", "duplicate", "rejected"])
+    def test_retry_does_not_increase_balance(self):
+        self.assertEqual(statuses([DEPOSIT, DEPOSIT]), ["accepted", "duplicate"])
         self.assertEqual(api().get(BALANCE).json()["balance"], "10.10")
 
+    def test_reusing_an_id_with_different_details_is_rejected(self):
+        post([DEPOSIT])
+        changes = {
+            "amount": "99",
+            "type": "transfer_in",
+            "client_ref": "C2",
+            "date": "2024-01-02",
+        }
+        for field, value in changes.items():
+            with self.subTest(field=field):
+                changed_row = DEPOSIT.copy()
+                changed_row[field] = value
+                self.assertEqual(statuses([changed_row]), ["rejected"])
+        self.assertEqual(api().get(BALANCE).json()["balance"], "10.10")
 
-    def test_isolation(self):
-        post([ROW])
+    def test_balance_before_first_deposit_is_zero(self):
+        post([DEPOSIT])
+        response = api().get(BALANCE, {"as_of": "2023-12-31"})
+        self.assertEqual(response.json()["balance"], "0.00")
+
+    def test_firms_can_reuse_ids_without_sharing_transactions(self):
+        post([DEPOSIT])
         self.assertEqual(api("b").get(BALANCE).status_code, 404)
         self.assertEqual(api("b").get(HISTORY).json()["entries"], [])
         pk = Entry.objects.get().pk
         self.assertEqual(api("b").post(f"/transactions/{pk}/reverse").status_code, 404)
-        self.assertEqual(statuses([ROW | {"amount": "1"}], "b"), ["accepted"])
+        self.assertEqual(statuses([DEPOSIT | {"amount": "1"}], "b"), ["accepted"])
         self.assertEqual(api("b").get(BALANCE).json()["balance"], "1.00")
         self.assertEqual(api().get(BALANCE).json()["balance"], "10.10")
 
-
-    def test_permissions(self):
-        post([ROW])
+    def test_support_can_only_read_balances(self):
+        post([DEPOSIT])
         self.assertEqual(Client().get(BALANCE).status_code, 401)
         self.assertEqual(api("s").get(BALANCE).status_code, 200)
         self.assertEqual(api("s").get(HISTORY).status_code, 403)
-        self.assertEqual(post([ROW], "s").status_code, 403)
+        self.assertEqual(post([DEPOSIT], "s").status_code, 403)
 
-
-    def test_history_and_reversal(self):
-        post([ROW, ROW | dict(external_id="T2", type="fee", amount="0.11", date="2024-01-02")])
+    def test_reversing_a_fee_once_preserves_history(self):
+        fee_data = DEPOSIT.copy()
+        fee_data.update(external_id="T2", type="fee", amount="0.11", date="2024-01-02")
+        post([DEPOSIT, fee_data])
         self.assertEqual(api().get(BALANCE).json()["balance"], "9.99")
         self.assertEqual(api().get(BALANCE + "?as_of=2024-01-01").json()["balance"], "10.10")
         fee = Entry.objects.get(kind="fee")
@@ -102,12 +129,18 @@ class LedgerTests(TestCase):
         self.assertEqual(rows[-1]["reversal_of_id"], fee.pk)
         self.assertEqual(api().post(f"/transactions/{rows[-1]['id']}/reverse").status_code, 409)
 
+    def test_monthly_report_excludes_other_firms_and_next_month(self):
+        rows = [DEPOSIT]
+        for transaction_type in ("transfer_in", "withdrawal", "fee", "transfer_out"):
+            transaction = DEPOSIT.copy()
+            transaction.update(external_id=transaction_type, type=transaction_type, amount="1.00")
+            rows.append(transaction)
 
-    def test_monthly_report(self):
-        rows = [ROW | dict(external_id=str(i), type=kind, amount="1.00")
-                for i, kind in enumerate(["transfer_in", "withdrawal", "fee", "transfer_out"])]
-        post([ROW, *rows, ROW | dict(external_id="next", date="2024-02-01")])
-        post([ROW], "b")
+        next_month = DEPOSIT.copy()
+        next_month.update(external_id="next", date="2024-02-01")
+        rows.append(next_month)
+        post(rows)
+        post([DEPOSIT], "b")
         url = "/clients/C1/summary?month=2024-01"
         self.assertEqual(api().get(url).json(), {
             "currency": "USD", "inflows_cents": 1110, "outflows_cents": 200,
@@ -118,13 +151,13 @@ class LedgerTests(TestCase):
 
 @patch.dict("os.environ", LEDGER_KEYS=KEYS)
 class ConcurrentImportTests(TransactionTestCase):
-    def test_concurrent_retry(self):
+    def test_simultaneous_retries_create_one_entry(self):
         start = Barrier(2)
 
         def worker():
             try:
                 start.wait(timeout=5)
-                return statuses([ROW])[0]
+                return statuses([DEPOSIT])[0]
             finally:
                 connections.close_all()
 
