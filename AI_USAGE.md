@@ -4,3 +4,4 @@ The screenshots corrected the initial rental-ledger interpretation. The user cho
 Codex replaced a function-name permission check with explicit support access and used a single USD ledger instead of assuming currency conversion.
 The user requested Django TestCase and TransactionTestCase instead of pytest. Codex migrated the tests and added factory_boy with Faker.
 The user requested separate utilities, constants and enums for readability. Codex extracted those modules and split writes from reporting, then reran Django tests.
+The follow-up prompt “lets add pytest also” led Codex to enable pytest-django alongside the Django runner and verify both against the same tests.

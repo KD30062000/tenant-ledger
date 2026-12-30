@@ -7,4 +7,4 @@
 - Deferred FX, exports, anomaly alerts and rate limits to focus on tests and correctness.
 - At 100× load SQLite serializes writers and can time out. Move to PostgreSQL and queue bounded batches.
 - Large histories slow sums and extreme totals can overflow SQLite integers. Consider numeric aggregates and snapshots.
-- Used the requested Django runner in place of the challenge’s listed pytest stack.
+- Both pytest-django and the Django runner use the same TestCase and TransactionTestCase suite.
